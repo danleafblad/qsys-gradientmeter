@@ -296,3 +296,91 @@ def test_unusable_meter_reports_fault_and_stays_dark(plugin, name, message):
     plugin.tick()
     assert c.Status.Value == 2 and message in c.Status.String
     assert rgb(c.led_1.Color) == OFF
+
+
+# --------------------------------------------------------------- stereo pairs
+
+@pytest.mark.parametrize("text, expected, bad", [
+    ("", {}, False),
+    ("All", {1: 2, 3: 4}, False),            # channel 5 is left over, stays mono
+    ("1-2, 4-5", {1: 2, 4: 5}, False),
+    ("2 - 3;", {2: 3}, False),
+    ("1-3, 4-5", {4: 5}, True),              # not side by side
+    ("1-2, 2-3", {1: 2}, True),              # channel used twice
+    ("5-6, 0-1, x", {}, True),               # out of range, nonsense
+])
+def test_parse_pairs(plugin, text, expected, bad):
+    result = plugin.g.ParsePairs(text, 5)
+    pairs, err = result if isinstance(result, tuple) else (result, None)
+    assert dict(pairs.items()) == expected
+    assert bool(err) == bad
+
+
+@pytest.mark.parametrize("source", ["Individual Channels", "Meter Component"])
+def test_stereo_layout_keys_are_controls(plugin, source):
+    for page in (1, 2):
+        props = plugin.props(page_index=page, Channels=5, Stereo_Pairs="All", Level_Source=source)
+        layout, _ = plugin.layout(props)
+        assert set(layout) <= {c.Name for c in plugin.controls(props)}
+
+
+def test_pair_has_one_led_and_closes_the_gap(plugin):
+    props = plugin.props(Channels=4, Stereo_Pairs="1-2")
+    layout, _ = plugin.layout(props)
+    assert set(layout) == {"led_1", "name_1", "led_3", "name_3", "led_4", "name_4"}
+    mono, _ = plugin.layout(plugin.props(Channels=3))
+    assert layout["led_4"].Position[1] == mono["led_3"].Position[1]
+    # Both sides still have their own input
+    assert {"level_1", "level_2"} <= {c.Name for c in plugin.controls(props)}
+
+
+@pytest.mark.parametrize("a, b, expected", [
+    (-20, -20, -20), (0, -100, -3.01), (-100, 0, -3.01), (-10, -20, -12.6), (-100, -100, -100)])
+def test_stereo_level_is_power_average(plugin, a, b, expected):
+    assert plugin.g.StereoLevel(a, b) == pytest.approx(expected, abs=0.01)
+
+
+def test_matched_pair_looks_like_mono(plugin):
+    c = plugin.boot(Channels=3, Stereo_Pairs="1-2")
+    for db in (-30, -6, 0, -100):
+        for i in (1, 2, 3):
+            set_level(c, i, db)
+        plugin.tick(5)
+        assert c.led_1.Color == c.led_3.Color
+    plugin.tick(200)
+    assert rgb(c.led_1.Color) == OFF
+
+
+def test_peak_hold_applies_to_combined_level(plugin):
+    c = plugin.boot(Channels=2, Stereo_Pairs="1-2", overrides={"Peak Hold (s)": 1.0})
+    set_level(c, 2, 0)      # peak on the right side only
+    plugin.tick()
+    held = c.led_1.Color
+    set_level(c, 2, -100)
+    plugin.tick(20)
+    assert c.led_1.Color == held
+    plugin.tick()
+    assert c.led_1.Color != held
+
+
+def test_bad_pair_reports_fault_and_stays_mono(plugin):
+    c = plugin.boot(Channels=4, Stereo_Pairs="1-3")
+    set_level(c, 3, 0)
+    plugin.tick()
+    assert c.Status.Value == 2 and "1-3" in c.Status.String
+    assert rgb(c.led_3.Color) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("diag", ["Log", "Color Sweep"])
+def test_diagnostics_run_with_stereo(plugin, diag):
+    c = plugin.boot(Channels=3, Stereo_Pairs="1-2", overrides={"Diagnostics": diag})
+    plugin.tick(40)
+    assert c.Status.Value == 0
+
+
+def test_stereo_with_meter_component(plugin):
+    c = plugin.boot(Channels=2, overrides=METER, Stereo_Pairs="All",
+                    components={"Mics": meter(0, 0)}, saved={"meter": "Mics"})
+    plugin.tick()
+    assert c.Status.Value == 0
+    assert rgb(c.led_1.Color) == (255, 0, 0)

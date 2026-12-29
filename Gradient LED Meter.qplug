@@ -9,8 +9,8 @@
 
 PluginInfo = {
   Name = "Meters~Gradient LED Meter",
-  Version = "2.9",
-  BuildVersion = "2.9.0.0",
+  Version = "3.0",
+  BuildVersion = "3.0.0.0",
   Id = "d43521a9-1f80-4857-89ea-9bc31db51c52",
   Author = "Dan Leafblad",
   Description = "Single LED per channel that changes color from blue to red with audio level",
@@ -83,6 +83,40 @@ function LevelRGB(stops, db, fade, lo, hi)
   return GradientRGB(stops, math.min((db - lo) / (hi - lo), 1))
 end
 
+-- Parses the Stereo Pairs property: "All", or a list like "1-2, 7-8".
+-- Returns pairs, where pairs[left] = right, and an error string or nil.
+-- Entries that can't be used are skipped, so those channels stay mono.
+function ParsePairs(text, channels)
+  local pairs_, used, bad = {}, {}, {}
+  if text:lower():match("^%s*all%s*$") then
+    for c = 1, channels - 1, 2 do pairs_[c] = c + 1 end
+    return pairs_, nil
+  end
+  for item in text:gmatch("[^,;]+") do
+    local entry = item:match("^%s*(.-)%s*$")
+    if entry ~= "" then
+      local a, b = entry:match("^(%d+)%s*[-/]%s*(%d+)$")
+      a, b = tonumber(a), tonumber(b)
+      if a and a >= 1 and b == a + 1 and b <= channels and not used[a] and not used[b] then
+        pairs_[a] = b
+        used[a], used[b] = true, true
+      else
+        table.insert(bad, entry)
+      end
+    end
+  end
+  if #bad == 0 then return pairs_, nil end
+  return pairs_, "Stereo Pairs: can't use '" .. table.concat(bad, "', '") .. "' (use side-by-side channels, like 1-2)"
+end
+
+-- Average level of two channels in dB. Averages signal power, not the dB
+-- numbers, so one silent side lowers the result by 3 dB instead of hiding the
+-- other side. Matched sides give exactly their own level.
+function StereoLevel(a, b)
+  local hi, lo = math.max(a, b), math.min(a, b)
+  return hi + 10 * math.log((1 + 10 ^ ((lo - hi) / 10)) / 2, 10)
+end
+
 -- Level Source choices
 SOURCE_CHANNELS = "Individual Channels"  -- one pin or named control per channel
 SOURCE_METER = "Meter Component"         -- one Q-SYS meter feeds every channel
@@ -113,6 +147,8 @@ function GetProperties()
   return {
     { Name = "Channels", Type = "integer", Min = 1, Max = 64, Value = 8 },
     { Name = "Level Source", Type = "enum", Choices = { SOURCE_CHANNELS, SOURCE_METER }, Value = SOURCE_CHANNELS },
+    -- Side-by-side channels that share one LED: "1-2, 7-8", or "All"
+    { Name = "Stereo Pairs", Type = "string", Value = "" },
     { Name = "Color Scheme", Type = "enum", Choices = SCHEME_NAMES, Value = SCHEME_NAMES[1] },
     { Name = "LED Shape", Type = "enum", Choices = { "Round", "Square" }, Value = "Round" },
     { Name = "LED Size", Type = "integer", Min = 12, Max = 128, Value = 36 },
@@ -143,6 +179,7 @@ function GetControls(props)
     -- Code Name of the meter that feeds every channel
     table.insert(ctrls, { Name = "meter", ControlType = "Text", UserPin = false, PinStyle = "None" })
   end
+  local stereo = ParsePairs(props["Stereo Pairs"].Value, props["Channels"].Value)
   for c = 1, props["Channels"].Value do
     if not useMeter then
       -- Level input: wire a meter's output control pin here
@@ -154,11 +191,14 @@ function GetControls(props)
       table.insert(ctrls, { Name = "comp_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
       table.insert(ctrls, { Name = "ctrl_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
     end
-    table.insert(ctrls, { Name = "name_" .. c, ControlType = "Text", UserPin = true, PinStyle = "Input" })
-    table.insert(ctrls, {
-      Name = "led_" .. c, ControlType = "Indicator", IndicatorType = "Led",
-      UserPin = false, PinStyle = "None",
-    })
+    -- A stereo pair has one name and one LED, numbered after its left channel
+    if not stereo[c - 1] then
+      table.insert(ctrls, { Name = "name_" .. c, ControlType = "Text", UserPin = true, PinStyle = "Input" })
+      table.insert(ctrls, {
+        Name = "led_" .. c, ControlType = "Indicator", IndicatorType = "Led",
+        UserPin = false, PinStyle = "None",
+      })
+    end
   end
 
   table.insert(ctrls, {
@@ -174,13 +214,18 @@ function GetControlLayout(props)
   local channels = props["Channels"].Value
   local size = props["LED Size"].Value
   local round = props["LED Shape"].Value == "Round"
-  local stops = SCHEMES[props["Color Scheme"].Value]
+  local stereo = ParsePairs(props["Stereo Pairs"].Value, channels)
+  local function label(c) return stereo[c] and c .. "-" .. stereo[c] or tostring(c) end
 
   if page == "LEDs" then
     local pitch = math.max(size, 40) + 12
     local nameH = 18
     local top = 32
-    local width = channels * pitch + 12
+    local shown = {}  -- channels that have an LED (all but the right side of pairs)
+    for c = 1, channels do
+      if not stereo[c - 1] then table.insert(shown, c) end
+    end
+    local width = #shown * pitch + 12
     local height = top + size + 6 + nameH + 10
 
     table.insert(graphics, {
@@ -192,10 +237,10 @@ function GetControlLayout(props)
       FontSize = 12, HTextAlign = "Left", Position = { 8, 6 }, Size = { math.max(width - 16, 120), 20 },
     })
 
-    for c = 1, channels do
-      local cx = 6 + (c - 1) * pitch + math.floor(pitch / 2)
+    for slot, c in ipairs(shown) do
+      local cx = 6 + (slot - 1) * pitch + math.floor(pitch / 2)
       layout["led_" .. c] = {
-        PrettyName = "Ch " .. c .. "~LED",
+        PrettyName = "Ch " .. label(c) .. "~LED",
         Style = "Led",
         Position = { cx - math.floor(size / 2), top }, Size = { size, size },
         Color = OFF_RGB, OffColor = OFF_RGB, UnlinkOffColor = true,
@@ -203,7 +248,7 @@ function GetControlLayout(props)
         CornerRadius = round and math.floor(size / 2) or 3, Margin = 0,
       }
       layout["name_" .. c] = {
-        PrettyName = "Ch " .. c .. "~Name", Style = "Text",
+        PrettyName = "Ch " .. label(c) .. "~Name", Style = "Text",
         Position = { cx - math.floor((pitch - 6) / 2), top + size + 6 }, Size = { pitch - 6, nameH },
         FontSize = 9, Color = { 40, 40, 46 }, TextColor = { 230, 230, 230 },
       }
@@ -242,7 +287,14 @@ function GetControlLayout(props)
         Position = { x, y }, Size = { cols[1][2], 18 },
       })
       x = x + cols[1][2] + 4
-      layout["name_" .. c] = { PrettyName = "Ch " .. c .. "~Name", Style = "Text", Position = { x, y }, Size = { cols[2][2], 18 } }
+      if stereo[c - 1] then
+        table.insert(graphics, {
+          Type = "Text", Text = "Right of " .. label(c - 1), FontSize = 11, HTextAlign = "Left",
+          Position = { x, y }, Size = { cols[2][2], 18 },
+        })
+      else
+        layout["name_" .. c] = { PrettyName = "Ch " .. label(c) .. "~Name", Style = "Text", Position = { x, y }, Size = { cols[2][2], 18 } }
+      end
       if not useMeter then
         x = x + cols[2][2] + 4
         layout["comp_" .. c] = { PrettyName = "Ch " .. c .. "~Component", Style = "Text", Position = { x, y }, Size = { cols[3][2], 18 } }
@@ -296,14 +348,28 @@ if Controls then
 
   local ch = {}
   for c = 1, N do
-    ch[c] = { display = FLOOR, hold = 0, led = Controls["led_" .. c], color = nil, src = nil, err = nil }
+    ch[c] = { src = nil, err = nil }
+  end
+
+  -- One entry per LED: a mono channel, or a stereo pair (right is set)
+  local STEREO, stereoErr = ParsePairs(Properties["Stereo Pairs"].Value, N)
+  local leds = {}
+  for c = 1, N do
+    if not STEREO[c - 1] then
+      table.insert(leds, {
+        left = c, right = STEREO[c], label = STEREO[c] and c .. "-" .. STEREO[c] or tostring(c),
+        display = FLOOR, hold = 0, led = Controls["led_" .. c], color = nil,
+      })
+    end
   end
 
   local USE_METER = Properties["Level Source"].Value == SOURCE_METER
   local meterErr = nil
 
   local function updateStatus()
-    local errs = { meterErr }
+    local errs = {}
+    if meterErr then table.insert(errs, meterErr) end
+    if stereoErr then table.insert(errs, stereoErr) end
     for c = 1, N do
       if ch[c].err then table.insert(errs, "Ch " .. c .. ": " .. ch[c].err) end
     end
@@ -398,7 +464,7 @@ if Controls then
 
   -- The LED stays lit and its color alone shows the level (silence is a
   -- near-black color), so it doesn't depend on how a theme draws "off".
-  for c = 1, N do ch[c].led.Boolean = true end
+  for _, m in ipairs(leds) do m.led.Boolean = true end
 
   -- Sets one channel's LED to the color for a level in dB
   local function show(m, db)
@@ -411,20 +477,23 @@ if Controls then
 
   local function sweep()
     local db = FADE + (HI - FADE) * ((ticks % 100) / 99)  -- silence to red every 5 seconds
-    for c = 1, N do show(ch[c], db) end
+    for _, m in ipairs(leds) do show(m, db) end
     if ticks % 20 == 0 then
       print(string.format("sweep %.1f dB color=%s led_1.Color reads back %s",
-        db, ch[1].color, tostring(ch[1].led.Color)))
+        db, leds[1].color, tostring(leds[1].led.Color)))
     end
   end
 
+  local function level(c)
+    if ch[c].src then return ch[c].src.Value end
+    if USE_METER then return FLOOR end  -- no usable meter selected: stay dark
+    return Controls["level_" .. c].Value
+  end
+
   local function meter()
-    for c = 1, N do
-      local m = ch[c]
-      local lvl
-      if m.src then lvl = m.src.Value
-      elseif USE_METER then lvl = FLOOR  -- no usable meter selected: stay dark
-      else lvl = Controls["level_" .. c].Value end
+    for _, m in ipairs(leds) do
+      local lvl = level(m.left)
+      if m.right then lvl = StereoLevel(lvl, level(m.right)) end
 
       -- Ballistics: instant attack, optional peak hold, then constant-rate
       -- release, so the color glides back down instead of flickering
@@ -440,8 +509,8 @@ if Controls then
       show(m, m.display)
 
       if DIAG == "Log" and ticks % 20 == 0 then
-        print(string.format("ch %d: in=%s level=%.1f display=%.1f color=%s (reads back %s)",
-          c, m.src and "component" or USE_METER and "none" or "pin", lvl, m.display,
+        print(string.format("ch %s: in=%s level=%.1f display=%.1f color=%s (reads back %s)",
+          m.label, ch[m.left].src and "component" or USE_METER and "none" or "pin", lvl, m.display,
           tostring(m.color), tostring(m.led.Color)))
       end
     end

@@ -1,6 +1,6 @@
 # qsys-gradientmeter: Gradient LED Meter (Q-SYS plugin)
 
-One LED per channel whose color follows the audio level: dark when there is no
+One LED per channel (or stereo pair) whose color follows the audio level: dark when there is no
 signal, fading up to blue, through green and yellow, to red at the top of the range.
 It's inspired by the signal LEDs on an Allen & Heath SQ console and built for
 Q-SYS Designer 10.x.
@@ -17,6 +17,7 @@ Q-SYS Designer 10.x.
 |---|---|
 | Channels | 1–64 LEDs |
 | Level Source | Individual Channels (default), or Meter Component to read a whole Q-SYS meter by script |
+| Stereo Pairs | Default empty (all mono). Side-by-side channels that share one LED, like `1-2, 7-8`, or `All` |
 | Color Scheme | Blue to Red, Blue to Red (no green), Green to Red (Classic) |
 | LED Shape | Round or Square |
 | LED Size | 12–128 px |
@@ -63,6 +64,16 @@ To list a component's control names, run this in any Text Controller:
 ```lua
 for _, c in ipairs(Component.GetControls(Component.New("MyMeter"))) do print(c.Name) end
 ```
+
+## Stereo pairs
+
+List side-by-side channels in **Stereo Pairs** to give each pair one LED and one
+name. The LED shows the average signal power of the two sides, and peak hold and
+release run on that combined level. Matched sides look the same as a mono channel
+at that level. If one side is silent, the LED reads 3 dB below the other side.
+**Channels** still counts every input, so four stereo pairs is 8 channels. If an
+entry can't be used, those channels stay mono and **Status** says which entry is
+wrong.
 
 ## Putting it on a UCI
 
