@@ -1,6 +1,7 @@
 """Render the plugin's LEDs page to an SVG, with demo levels on each channel.
 
     python3 tools/preview.py [out.svg] [--channels 8] [--scheme "..."] [--shape Square]
+                             [--pairs "1-2, 5-6"] [--levels=-20,-6,...]
 
 Uses the real plugin code (design-time layout + runtime metering) through the
 mock in test/qsys_mock.py, so the picture matches what the plugin produces.
@@ -21,23 +22,34 @@ def rgb(t):
     return f"rgb({v[0]},{v[1]},{v[2]})"
 
 
+def label(db):
+    return "off" if db <= -100 else f"{db:+g} dB" if db else "0 dB"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out", nargs="?", default="preview.svg")
     ap.add_argument("--channels", type=int, default=8)
     ap.add_argument("--shape", default="Round")
     ap.add_argument("--scheme", default="Blue to Red")
+    ap.add_argument("--pairs", default="", help='Stereo Pairs property, e.g. "1-2, 5-6" or All')
+    ap.add_argument("--levels", help="comma-separated dB per channel (use --levels=-20,-6)")
     a = ap.parse_args()
+    levels = [float(x) for x in a.levels.split(",")] if a.levels else DEMO
 
     p = Plugin()
-    opts = dict(Channels=a.channels, Color_Scheme=a.scheme, LED_Shape=a.shape)
+    opts = dict(Channels=a.channels, Color_Scheme=a.scheme, LED_Shape=a.shape,
+                Stereo_Pairs=a.pairs)
+    pairs = dict(p.g.ParsePairs(a.pairs, a.channels)[0].items())
     layout, graphics = p.layout(p.props(**opts))
 
     c = p.boot(**opts)
     for ch in range(1, a.channels + 1):
-        db = DEMO[(ch - 1) % len(DEMO)]
+        db = levels[(ch - 1) % len(levels)]
         c[f"level_{ch}"].Value = db
-        c[f"name_{ch}"].String = "off" if db <= -100 else f"{db:+d} dB" if db else "0 dB"
+        c[f"name_{ch}"].String = label(db)
+    for left, right in pairs.items():
+        c[f"name_{left}"].String = f'{c[f"name_{left}"].String} / {c[f"name_{right}"].String}'
     p.tick()
 
     box = graphics[0]
@@ -56,7 +68,7 @@ def main():
             out.append(f'<text x="{tx}" y="{y + gh / 2}" dominant-baseline="middle" '
                        f'text-anchor="{anchor}" font-size="{g.FontSize}" '
                        f'fill="{rgb(g.Color) if g.Color else "#ccc"}">{escape(g.Text)}</text>')
-    for name, l in layout.items():
+    for name, l in sorted(layout.items(), key=lambda kv: (kv[1].ZOrder or 0, kv[0])):
         x, y = l.Position[1], l.Position[2]
         lw, lh = l.Size[1], l.Size[2]
         if l.Style == "Led":

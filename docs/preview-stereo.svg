@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1064" height="204" viewBox="0 0 532 102" font-family="Arial, sans-serif">
+<rect x="0" y="0" width="532" height="102" rx="6" fill="rgb(22,22,26)"/>
+<text x="8" y="16.0" dominant-baseline="middle" text-anchor="start" font-size="12" fill="rgb(200,200,210)">Gradient LED Meter</text>
+<rect x="13" y="31" width="90" height="38" rx="19" fill="rgb(60,60,70)"/>
+<rect x="117" y="31" width="90" height="38" rx="19" fill="rgb(60,60,70)"/>
+<rect x="221" y="31" width="90" height="38" rx="19" fill="rgb(60,60,70)"/>
+<rect x="325" y="31" width="90" height="38" rx="19" fill="rgb(60,60,70)"/>
+<rect x="9" y="74" width="98" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="58.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">-30 dB / -30 dB</text>
+<rect x="477" y="74" width="46" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="500.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">0 dB</text>
+<rect x="113" y="74" width="98" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="162.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">-24 dB / -8 dB</text>
+<rect x="217" y="74" width="98" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="266.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">-5 dB / off</text>
+<rect x="321" y="74" width="98" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="370.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">-60 dB / -40 dB</text>
+<rect x="425" y="74" width="46" height="18" rx="2" fill="rgb(40,40,46)"/>
+<text x="448.0" y="83.0" dominant-baseline="middle" text-anchor="middle" font-size="9" fill="rgb(230,230,230)">-12 dB</text>
+<rect x="14" y="32" width="47" height="36" rx="18" fill="#00ACFF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="482" y="32" width="36" height="36" rx="18" fill="#FF0000" stroke="rgb(60,60,70)" stroke-width="1"/>
+<rect x="55" y="32" width="47" height="36" rx="18" fill="#00ACFF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="118" y="32" width="47" height="36" rx="18" fill="#00C6BF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="159" y="32" width="47" height="36" rx="18" fill="#FFB000" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="222" y="32" width="47" height="36" rx="18" fill="#FF7400" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="263" y="32" width="47" height="36" rx="18" fill="#080A14" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="326" y="32" width="47" height="36" rx="18" fill="#0322A7" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="367" y="32" width="47" height="36" rx="18" fill="#0067FF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="430" y="32" width="36" height="36" rx="18" fill="#AAD520" stroke="rgb(60,60,70)" stroke-width="1"/>
+<rect x="43" y="32" width="30" height="36" rx="0" fill="#00ACFF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="147" y="32" width="30" height="36" rx="0" fill="#1CDE55" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="251" y="32" width="30" height="36" rx="0" fill="#0056FF" stroke="rgb(60,60,70)" stroke-width="0"/>
+<rect x="355" y="32" width="30" height="36" rx="0" fill="#012EF0" stroke="rgb(60,60,70)" stroke-width="0"/>
+</svg>

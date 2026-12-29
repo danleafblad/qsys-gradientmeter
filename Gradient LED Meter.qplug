@@ -9,8 +9,8 @@
 
 PluginInfo = {
   Name = "Meters~Gradient LED Meter",
-  Version = "2.7",
-  BuildVersion = "2.7.0.0",
+  Version = "2.8",
+  BuildVersion = "2.8.0.0",
   Id = "d43521a9-1f80-4857-89ea-9bc31db51c52",
   Author = "Dan Leafblad",
   Description = "Single LED per channel that changes color from blue to red with audio level",
@@ -83,6 +83,32 @@ function LevelRGB(stops, db, fade, lo, hi)
   return GradientRGB(stops, math.min((db - lo) / (hi - lo), 1))
 end
 
+-- Parses the Stereo Pairs property: "All", or a list like "1-2, 7-8".
+-- Returns pairs, where pairs[left] = right, and an error string or nil.
+-- Entries that can't be used are skipped, so those channels stay mono.
+function ParsePairs(text, channels)
+  local pairs_, used, bad = {}, {}, {}
+  if text:lower():match("^%s*all%s*$") then
+    for c = 1, channels - 1, 2 do pairs_[c] = c + 1 end
+    return pairs_, nil
+  end
+  for item in text:gmatch("[^,;]+") do
+    local entry = item:match("^%s*(.-)%s*$")
+    if entry ~= "" then
+      local a, b = entry:match("^(%d+)%s*[-/]%s*(%d+)$")
+      a, b = tonumber(a), tonumber(b)
+      if a and a >= 1 and b == a + 1 and b <= channels and not used[a] and not used[b] then
+        pairs_[a] = b
+        used[a], used[b] = true, true
+      else
+        table.insert(bad, entry)
+      end
+    end
+  end
+  if #bad == 0 then return pairs_, nil end
+  return pairs_, "Stereo Pairs: can't use '" .. table.concat(bad, "', '") .. "' (use side-by-side channels, like 1-2)"
+end
+
 -- Level Source choices
 SOURCE_CHANNELS = "Individual Channels"  -- one pin or named control per channel
 SOURCE_METER = "Meter Component"         -- one Q-SYS meter feeds every channel
@@ -113,6 +139,8 @@ function GetProperties()
   return {
     { Name = "Channels", Type = "integer", Min = 1, Max = 64, Value = 8 },
     { Name = "Level Source", Type = "enum", Choices = { SOURCE_CHANNELS, SOURCE_METER }, Value = SOURCE_CHANNELS },
+    -- Side-by-side channels to draw as one pill: "1-2, 7-8", or "All"
+    { Name = "Stereo Pairs", Type = "string", Value = "" },
     { Name = "Color Scheme", Type = "enum", Choices = SCHEME_NAMES, Value = SCHEME_NAMES[1] },
     { Name = "LED Shape", Type = "enum", Choices = { "Round", "Square" }, Value = "Round" },
     { Name = "LED Size", Type = "integer", Min = 12, Max = 128, Value = 36 },
@@ -160,6 +188,16 @@ function GetControls(props)
       UserPin = false, PinStyle = "None",
     })
   end
+  -- Middle section of each stereo pill, named after its left channel
+  local stereo = ParsePairs(props["Stereo Pairs"].Value, props["Channels"].Value)
+  for c = 1, props["Channels"].Value do
+    if stereo[c] then
+      table.insert(ctrls, {
+        Name = "mid_" .. c, ControlType = "Indicator", IndicatorType = "Led",
+        UserPin = false, PinStyle = "None",
+      })
+    end
+  end
 
   table.insert(ctrls, {
     Name = "Status", ControlType = "Indicator", IndicatorType = "Status",
@@ -174,7 +212,9 @@ function GetControlLayout(props)
   local channels = props["Channels"].Value
   local size = props["LED Size"].Value
   local round = props["LED Shape"].Value == "Round"
-  local stops = SCHEMES[props["Color Scheme"].Value]
+  local stereo = ParsePairs(props["Stereo Pairs"].Value, channels)
+  local leftOf = {}
+  for l, r in pairs(stereo) do leftOf[r] = l end
 
   if page == "LEDs" then
     local pitch = math.max(size, 40) + 12
@@ -192,21 +232,46 @@ function GetControlLayout(props)
       FontSize = 12, HTextAlign = "Left", Position = { 8, 6 }, Size = { math.max(width - 16, 120), 20 },
     })
 
+    local radius = round and math.floor(size / 2) or 3
+    local function led(pretty, x, w, corner, stroke, z)
+      return {
+        PrettyName = pretty, Style = "Led",
+        Position = { x, top }, Size = { w, size },
+        Color = OFF_RGB, OffColor = OFF_RGB, UnlinkOffColor = true,
+        StrokeWidth = stroke, StrokeColor = { 60, 60, 70 },
+        CornerRadius = corner, Margin = 0, ZOrder = z,
+      }
+    end
+
     for c = 1, channels do
       local cx = 6 + (c - 1) * pitch + math.floor(pitch / 2)
-      layout["led_" .. c] = {
-        PrettyName = "Ch " .. c .. "~LED",
-        Style = "Led",
-        Position = { cx - math.floor(size / 2), top }, Size = { size, size },
-        Color = OFF_RGB, OffColor = OFF_RGB, UnlinkOffColor = true,
-        StrokeWidth = 1, StrokeColor = { 60, 60, 70 },
-        CornerRadius = round and math.floor(size / 2) or 3, Margin = 0,
-      }
-      layout["name_" .. c] = {
-        PrettyName = "Ch " .. c .. "~Name", Style = "Text",
-        Position = { cx - math.floor((pitch - 6) / 2), top + size + 6 }, Size = { pitch - 6, nameH },
-        FontSize = 9, Color = { 40, 40, 46 }, TextColor = { 230, 230, 230 },
-      }
+      local x = cx - math.floor(size / 2)
+      local r = stereo[c]
+      if r then
+        -- One pill in three equal sections: left, blend, right. The outer LEDs
+        -- run on underneath the middle one, which hides their inner corners.
+        -- No strokes, so the seams don't show; the outline is drawn behind.
+        local width2 = pitch + size
+        local third = math.floor(width2 / 3)
+        local outer = third + radius
+        table.insert(graphics, {
+          Type = "GroupBox", Fill = { 60, 60, 70 }, StrokeWidth = 0, CornerRadius = radius + 1,
+          Position = { x - 1, top - 1 }, Size = { width2 + 2, size + 2 },
+        })
+        layout["led_" .. c] = led("Ch " .. c .. "~LED", x, outer, radius, 0, 1)
+        layout["led_" .. r] = led("Ch " .. r .. "~LED", x + width2 - outer, outer, radius, 0, 1)
+        layout["mid_" .. c] = led("Ch " .. c .. "~Stereo Blend", x + third, width2 - 2 * third, 0, 0, 2)
+      elseif not leftOf[c] then
+        layout["led_" .. c] = led("Ch " .. c .. "~LED", x, size, radius, 1, 1)
+      end
+      if not leftOf[c] then  -- a pair shares its left channel's name
+        layout["name_" .. c] = {
+          PrettyName = "Ch " .. c .. "~Name", Style = "Text",
+          Position = { cx - math.floor((pitch - 6) / 2), top + size + 6 },
+          Size = { (r and pitch or 0) + pitch - 6, nameH },
+          FontSize = 9, Color = { 40, 40, 46 }, TextColor = { 230, 230, 230 },
+        }
+      end
     end
 
   elseif page == "Setup" then
@@ -242,7 +307,14 @@ function GetControlLayout(props)
         Position = { x, y }, Size = { cols[1][2], 18 },
       })
       x = x + cols[1][2] + 4
-      layout["name_" .. c] = { PrettyName = "Ch " .. c .. "~Name", Style = "Text", Position = { x, y }, Size = { cols[2][2], 18 } }
+      if leftOf[c] then
+        table.insert(graphics, {
+          Type = "Text", Text = "Right of " .. leftOf[c] .. "-" .. c, FontSize = 11, HTextAlign = "Left",
+          Position = { x, y }, Size = { cols[2][2], 18 },
+        })
+      else
+        layout["name_" .. c] = { PrettyName = "Ch " .. c .. "~Name", Style = "Text", Position = { x, y }, Size = { cols[2][2], 18 } }
+      end
       if not useMeter then
         x = x + cols[2][2] + 4
         layout["comp_" .. c] = { PrettyName = "Ch " .. c .. "~Component", Style = "Text", Position = { x, y }, Size = { cols[3][2], 18 } }
@@ -299,11 +371,20 @@ if Controls then
     ch[c] = { display = FLOOR, hold = 0, led = Controls["led_" .. c], color = nil, src = nil, err = nil }
   end
 
+  -- Stereo pills: the middle LED shows the level halfway between its two sides
+  local STEREO, stereoErr = ParsePairs(Properties["Stereo Pairs"].Value, N)
+  local mids = {}
+  for l, r in pairs(STEREO) do
+    table.insert(mids, { left = ch[l], right = ch[r], led = Controls["mid_" .. l], color = nil })
+  end
+
   local USE_METER = Properties["Level Source"].Value == SOURCE_METER
   local meterErr = nil
 
   local function updateStatus()
-    local errs = { meterErr }
+    local errs = {}
+    if meterErr then table.insert(errs, meterErr) end
+    if stereoErr then table.insert(errs, stereoErr) end
     for c = 1, N do
       if ch[c].err then table.insert(errs, "Ch " .. c .. ": " .. ch[c].err) end
     end
@@ -399,6 +480,7 @@ if Controls then
   -- The LED stays lit and its color alone shows the level (silence is a
   -- near-black color), so it doesn't depend on how a theme draws "off".
   for c = 1, N do ch[c].led.Boolean = true end
+  for _, m in ipairs(mids) do m.led.Boolean = true end
 
   -- Sets one channel's LED to the color for a level in dB
   local function show(m, db)
@@ -412,6 +494,7 @@ if Controls then
   local function sweep()
     local db = FADE + (HI - FADE) * ((ticks % 100) / 99)  -- silence to red every 5 seconds
     for c = 1, N do show(ch[c], db) end
+    for _, m in ipairs(mids) do show(m, db) end
     if ticks % 20 == 0 then
       print(string.format("sweep %.1f dB color=%s led_1.Color reads back %s",
         db, ch[1].color, tostring(ch[1].led.Color)))
@@ -445,6 +528,10 @@ if Controls then
           tostring(m.color), tostring(m.led.Color)))
       end
     end
+
+    -- Clamped to the visible range, so a silent side counts as Fade In From
+    local function visible(m) return math.max(FADE, math.min(HI, m.display)) end
+    for _, m in ipairs(mids) do show(m, (visible(m.left) + visible(m.right)) / 2) end
   end
 
   local lastErr = nil
