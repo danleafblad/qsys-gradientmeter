@@ -17,7 +17,6 @@ Q-SYS Designer 10.x.
 |---|---|
 | Channels | 1–64 LEDs |
 | Level Source | Individual Channels (default), or Meter Component to read a whole Q-SYS meter by script |
-| Stereo Pairs | Default empty (all mono). Side-by-side channels to draw as one pill, like `1-2, 7-8`, or `All` |
 | Color Scheme | Blue to Red, Blue to Red (no green), Green to Red (Classic) |
 | LED Shape | Round or Square |
 | LED Size | 12–128 px |
@@ -64,19 +63,6 @@ To list a component's control names, run this in any Text Controller:
 ```lua
 for _, c in ipairs(Component.GetControls(Component.New("MyMeter"))) do print(c.Name) end
 ```
-
-## Stereo pairs
-
-![stereo preview](docs/preview-stereo.png)
-
-List side-by-side channels in **Stereo Pairs** to draw each pair as one pill with
-one name. The left end shows the left channel, the right end shows the right
-channel, and the middle shows the level halfway between them. A solid pill means
-the sides match. Each side keeps its own release and peak hold. If an entry can't
-be used, those channels stay mono and **Status** says which entry is wrong.
-
-A pill is three LEDs (left, **Stereo Blend**, right). When you copy one to a UCI,
-select all three together and keep the blend in front.
 
 ## Putting it on a UCI
 
