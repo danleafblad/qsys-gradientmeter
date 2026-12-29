@@ -21,9 +21,10 @@ local function newControl(def)
   return c
 end
 
-function MockBoot(controlDefs, props, components)
+function MockBoot(controlDefs, props, components, componentTypes, saved)
   Controls = {}
   for _, d in ipairs(controlDefs) do Controls[d.Name] = newControl(d) end
+  for name, s in pairs(saved) do Controls[name].String = s end
   Properties = props
   -- Weak table: like Q-SYS, a timer the script doesn't keep a reference to
   -- gets garbage collected and stops firing.
@@ -39,6 +40,18 @@ function MockBoot(controlDefs, props, components)
     local comp = components[name]
     if not comp then return setmetatable({}, { __index = function() return nil end }) end
     return comp
+  end,
+  GetComponents = function()
+    local list = {}
+    for name in pairs(components) do
+      table.insert(list, { Name = name, Type = componentTypes[name] or "meter2" })
+    end
+    return list
+  end,
+  GetControls = function(name)
+    local list = {}
+    for cname, ctl in pairs(components[name]) do table.insert(list, { Name = cname, Value = ctl.Value }) end
+    return list
   end }
 end
 
@@ -83,8 +96,12 @@ class Plugin:
         layout, graphics = self.g.GetControlLayout(props)
         return dict(layout.items()), list(graphics.values())
 
-    def boot(self, components=None, overrides=None, **kw):
-        """Run the plugin's runtime section with mocked Q-SYS globals."""
+    def boot(self, components=None, overrides=None, types=None, saved=None, **kw):
+        """Run the plugin's runtime section with mocked Q-SYS globals.
+
+        `types` maps component name to Type (default "meter2"); `saved` holds
+        control strings already stored in the design when the script starts.
+        """
         props = self.props(overrides=overrides, **kw)
         comps = self.lua.table()
         for name, ctrls in (components or {}).items():
@@ -92,7 +109,8 @@ class Plugin:
             for cname, value in ctrls.items():
                 t[cname] = self.lua.table(Value=value)
             comps[name] = t
-        self.g.MockBoot(self.g.GetControls(props), props, comps)
+        self.g.MockBoot(self.g.GetControls(props), props, comps,
+                        self.lua.table_from(types or {}), self.lua.table_from(saved or {}))
         self.lua.execute(self.src)  # Controls is now set, so the runtime block runs
         return self.g.Controls
 

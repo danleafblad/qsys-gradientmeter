@@ -27,9 +27,11 @@ def set_level(controls, ch, db):
 
 @pytest.mark.parametrize("channels", [1, 8, 64])
 @pytest.mark.parametrize("shape", ["Round", "Square"])
-def test_every_layout_key_is_a_control(plugin, channels, shape):
+@pytest.mark.parametrize("source", ["Individual Channels", "Meter Component"])
+def test_every_layout_key_is_a_control(plugin, channels, shape, source):
     for page in (1, 2):
-        props = plugin.props(page_index=page, Channels=channels, LED_Shape=shape)
+        props = plugin.props(page_index=page, Channels=channels, LED_Shape=shape,
+                             Level_Source=source)
         names = {c.Name for c in plugin.controls(props)}
         layout, _ = plugin.layout(props)
         assert set(layout) <= names
@@ -244,3 +246,53 @@ def test_new_peak_restarts_hold(plugin):
     assert c.led_1.Color == held
     plugin.tick()
     assert c.led_1.Color != held
+
+
+# ----------------------------------------------------------- whole-meter source
+
+METER = {"Level Source": "Meter Component"}
+
+
+def meter(*levels):
+    ctrls = {f"meter.{i}": db for i, db in enumerate(levels, 1)}
+    ctrls.update({f"peak.{i}": 0 for i in range(1, len(levels) + 1)})
+    return ctrls
+
+
+def test_meter_mode_has_no_per_channel_inputs(plugin):
+    names = {c.Name for c in plugin.controls(plugin.props(Channels=4, overrides=METER))}
+    assert "meter" in names
+    assert not any(n.startswith(("level_", "comp_", "ctrl_")) for n in names)
+
+
+def test_meter_list_only_offers_same_channel_count(plugin):
+    c = plugin.boot(Channels=2, overrides=METER, types={"NotAMeter": "gain"}, components={
+        "Stereo B": meter(0, 0), "Stereo A": meter(0, 0), "Mono": meter(0),
+        "NotAMeter": meter(0, 0)})
+    assert list(c.meter.Choices.values()) == ["Stereo A", "Stereo B"]
+    assert "Select a meter" in c.Status.String
+    plugin.tick()
+    assert rgb(c.led_1.Color) == OFF
+
+
+def test_selecting_a_meter_maps_every_channel(plugin):
+    c = plugin.boot(Channels=3, overrides=METER, components={"Mics": meter(-100, -48, 0)})
+    c.meter.String = "Mics"
+    c.meter.EventHandler(c.meter)
+    plugin.tick()
+    assert c.Status.Value == 0
+    assert [rgb(c[f"led_{i}"].Color) for i in (1, 2, 3)] == [OFF, (0, 0x30, 255), (255, 0, 0)]
+
+
+def test_saved_meter_binds_at_start(plugin):
+    c = plugin.boot(Channels=1, overrides=METER, components={"Mics": meter(0)}, saved={"meter": "Mics"})
+    plugin.tick()
+    assert c.Status.Value == 0 and rgb(c.led_1.Color) == (255, 0, 0)
+
+
+@pytest.mark.parametrize("name, message", [("Gone", "Can't find"), ("Mics", "has 1 channels")])
+def test_unusable_meter_reports_fault_and_stays_dark(plugin, name, message):
+    c = plugin.boot(Channels=2, overrides=METER, components={"Mics": meter(0)}, saved={"meter": name})
+    plugin.tick()
+    assert c.Status.Value == 2 and message in c.Status.String
+    assert rgb(c.led_1.Color) == OFF

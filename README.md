@@ -16,6 +16,7 @@ Q-SYS Designer 10.x.
 | Property | Options |
 |---|---|
 | Channels | 1–64 LEDs |
+| Level Source | Individual Channels (default), or Meter Component to read a whole Q-SYS meter by script |
 | Color Scheme | Blue to Red, Blue to Red (no green), Green to Red (Classic) |
 | LED Shape | Round or Square |
 | LED Size | 12–128 px |
@@ -28,7 +29,24 @@ Q-SYS Designer 10.x.
 
 ## Feeding it audio levels
 
-Each channel can take its level in either of two ways.
+### From a whole meter (no wiring)
+
+1. Give the Q-SYS **Meter** component a **Code Name** and set its **Script Access**
+   to `Script` or `All`.
+2. On the plugin, set **Channels** to the meter's channel count and **Level Source**
+   to `Meter Component`.
+3. Run or emulate the design and pick the meter from the list on the **Setup** page.
+
+Channel 1 follows meter channel 1, and so on. The list only shows meters with the
+same channel count. If the selected meter is missing or its count no longer
+matches, the LEDs go dark and **Status** says why. The LEDs show whatever the
+meter shows, so its Peak/RMS setting applies here too. Switching to this mode
+removes the plugin's Level In pins.
+
+### Channel by channel
+
+With **Level Source** set to `Individual Channels`, each channel can take its
+level in either of two ways.
 
 **A. Wire a pin (simplest).** On any meter (Meter, Gain, Mixer, etc.), enable
 the meter's output control pin and wire it to the plugin's **Level In** pin

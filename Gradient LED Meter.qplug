@@ -9,8 +9,8 @@
 
 PluginInfo = {
   Name = "Meters~Gradient LED Meter",
-  Version = "2.6",
-  BuildVersion = "2.6.0.0",
+  Version = "2.7",
+  BuildVersion = "2.7.0.0",
   Id = "d43521a9-1f80-4857-89ea-9bc31db51c52",
   Author = "Dan Leafblad",
   Description = "Single LED per channel that changes color from blue to red with audio level",
@@ -83,6 +83,10 @@ function LevelRGB(stops, db, fade, lo, hi)
   return GradientRGB(stops, math.min((db - lo) / (hi - lo), 1))
 end
 
+-- Level Source choices
+SOURCE_CHANNELS = "Individual Channels"  -- one pin or named control per channel
+SOURCE_METER = "Meter Component"         -- one Q-SYS meter feeds every channel
+
 ---------------------------------------------------------------------------
 -- Design-time functions
 ---------------------------------------------------------------------------
@@ -108,6 +112,7 @@ end
 function GetProperties()
   return {
     { Name = "Channels", Type = "integer", Min = 1, Max = 64, Value = 8 },
+    { Name = "Level Source", Type = "enum", Choices = { SOURCE_CHANNELS, SOURCE_METER }, Value = SOURCE_CHANNELS },
     { Name = "Color Scheme", Type = "enum", Choices = SCHEME_NAMES, Value = SCHEME_NAMES[1] },
     { Name = "LED Shape", Type = "enum", Choices = { "Round", "Square" }, Value = "Round" },
     { Name = "LED Size", Type = "integer", Min = 12, Max = 128, Value = 36 },
@@ -133,15 +138,22 @@ end
 
 function GetControls(props)
   local ctrls = {}
+  local useMeter = props["Level Source"].Value == SOURCE_METER
+  if useMeter then
+    -- Code Name of the meter that feeds every channel
+    table.insert(ctrls, { Name = "meter", ControlType = "Text", UserPin = false, PinStyle = "None" })
+  end
   for c = 1, props["Channels"].Value do
-    -- Level input: wire a meter's output control pin here
-    table.insert(ctrls, {
-      Name = "level_" .. c, ControlType = "Knob", ControlUnit = "dB",
-      Min = -100, Max = 20, UserPin = true, PinStyle = "Input",
-    })
-    -- Optional: read a named component instead of the pin
-    table.insert(ctrls, { Name = "comp_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
-    table.insert(ctrls, { Name = "ctrl_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
+    if not useMeter then
+      -- Level input: wire a meter's output control pin here
+      table.insert(ctrls, {
+        Name = "level_" .. c, ControlType = "Knob", ControlUnit = "dB",
+        Min = -100, Max = 20, UserPin = true, PinStyle = "Input",
+      })
+      -- Optional: read a named component instead of the pin
+      table.insert(ctrls, { Name = "comp_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
+      table.insert(ctrls, { Name = "ctrl_" .. c, ControlType = "Text", UserPin = false, PinStyle = "None" })
+    end
     table.insert(ctrls, { Name = "name_" .. c, ControlType = "Text", UserPin = true, PinStyle = "Input" })
     table.insert(ctrls, {
       Name = "led_" .. c, ControlType = "Indicator", IndicatorType = "Led",
@@ -199,7 +211,20 @@ function GetControlLayout(props)
 
   elseif page == "Setup" then
     local y = 8
-    local cols = { { "Ch", 30 }, { "Name", 90 }, { "Component", 120 }, { "Control", 90 }, { "Level In", 64 } }
+    local useMeter = props["Level Source"].Value == SOURCE_METER
+    local cols = { { "Ch", 30 }, { "Name", 90 } }
+    if useMeter then
+      table.insert(graphics, {
+        Type = "Text", Text = "Meter", FontSize = 11, HTextAlign = "Right",
+        Position = { 8, y }, Size = { 160, 18 },
+      })
+      layout["meter"] = { PrettyName = "Meter", Style = "ComboBox", Position = { 172, y }, Size = { 260, 18 } }
+      y = y + 28
+    else
+      table.insert(cols, { "Component", 120 })
+      table.insert(cols, { "Control", 90 })
+      table.insert(cols, { "Level In", 64 })
+    end
     local x = 8
     for _, col in ipairs(cols) do
       table.insert(graphics, {
@@ -218,12 +243,14 @@ function GetControlLayout(props)
       })
       x = x + cols[1][2] + 4
       layout["name_" .. c] = { PrettyName = "Ch " .. c .. "~Name", Style = "Text", Position = { x, y }, Size = { cols[2][2], 18 } }
-      x = x + cols[2][2] + 4
-      layout["comp_" .. c] = { PrettyName = "Ch " .. c .. "~Component", Style = "Text", Position = { x, y }, Size = { cols[3][2], 18 } }
-      x = x + cols[3][2] + 4
-      layout["ctrl_" .. c] = { PrettyName = "Ch " .. c .. "~Control", Style = "Text", Position = { x, y }, Size = { cols[4][2], 18 } }
-      x = x + cols[4][2] + 4
-      layout["level_" .. c] = { PrettyName = "Ch " .. c .. "~Level In", Style = "Text", Position = { x, y }, Size = { cols[5][2], 18 } }
+      if not useMeter then
+        x = x + cols[2][2] + 4
+        layout["comp_" .. c] = { PrettyName = "Ch " .. c .. "~Component", Style = "Text", Position = { x, y }, Size = { cols[3][2], 18 } }
+        x = x + cols[3][2] + 4
+        layout["ctrl_" .. c] = { PrettyName = "Ch " .. c .. "~Control", Style = "Text", Position = { x, y }, Size = { cols[4][2], 18 } }
+        x = x + cols[4][2] + 4
+        layout["level_" .. c] = { PrettyName = "Ch " .. c .. "~Level In", Style = "Text", Position = { x, y }, Size = { cols[5][2], 18 } }
+      end
       y = y + 22
     end
 
@@ -272,8 +299,11 @@ if Controls then
     ch[c] = { display = FLOOR, hold = 0, led = Controls["led_" .. c], color = nil, src = nil, err = nil }
   end
 
+  local USE_METER = Properties["Level Source"].Value == SOURCE_METER
+  local meterErr = nil
+
   local function updateStatus()
-    local errs = {}
+    local errs = { meterErr }
     for c = 1, N do
       if ch[c].err then table.insert(errs, "Ch " .. c .. ": " .. ch[c].err) end
     end
@@ -304,7 +334,58 @@ if Controls then
     end
   end
 
-  for c = 1, N do
+  -- Channel count of every scriptable Q-SYS meter, by Code Name. A meter names
+  -- its level controls meter.1 to meter.N.
+  local function findMeters()
+    local meters, names = {}, {}
+    for _, comp in pairs(Component.GetComponents()) do
+      if tostring(comp.Type):lower():find("meter", 1, true) then
+        local count = 0
+        for _, ctl in pairs(Component.GetControls(comp.Name)) do
+          if ctl.Name:match("^meter%.%d+$") then count = count + 1 end
+        end
+        if count > 0 then
+          meters[comp.Name] = count
+          if count == N then table.insert(names, comp.Name) end
+        end
+      end
+    end
+    table.sort(names)
+    return meters, names
+  end
+
+  -- Point every channel at the matching channel of the selected meter
+  local function bindMeter()
+    for c = 1, N do ch[c].src = nil end
+    meterErr = nil
+    local ok, err = pcall(function()
+      local meters, names = findMeters()
+      Controls.meter.Choices = names
+      local name = Controls.meter.String
+      if name == "" then
+        meterErr = #names > 0 and "Select a meter on the Setup page"
+          or "No " .. N .. "-channel meter found (check Code Name and Script Access)"
+      elseif not meters[name] then
+        meterErr = "Can't find meter '" .. name .. "' (check Code Name and Script Access)"
+      elseif meters[name] ~= N then
+        meterErr = "Meter '" .. name .. "' has " .. meters[name] .. " channels, this plugin has " .. N
+      else
+        local comp = Component.New(name)
+        local src = {}
+        for c = 1, N do
+          src[c] = comp["meter." .. c] or error("no control meter." .. c .. " on '" .. name .. "'", 0)
+        end
+        for c = 1, N do ch[c].src = src[c] end
+      end
+    end)
+    if not ok then meterErr = "Can't read meter: " .. tostring(err) end
+  end
+
+  if USE_METER then
+    Controls.meter.EventHandler = function() bindMeter(); updateStatus() end
+    bindMeter()
+  end
+  for c = 1, USE_METER and 0 or N do
     local function rebind() bind(c); updateStatus() end
     Controls["comp_" .. c].EventHandler = rebind
     Controls["ctrl_" .. c].EventHandler = rebind
@@ -340,7 +421,10 @@ if Controls then
   local function meter()
     for c = 1, N do
       local m = ch[c]
-      local lvl = m.src and m.src.Value or Controls["level_" .. c].Value
+      local lvl
+      if m.src then lvl = m.src.Value
+      elseif USE_METER then lvl = FLOOR  -- no usable meter selected: stay dark
+      else lvl = Controls["level_" .. c].Value end
 
       -- Ballistics: instant attack, optional peak hold, then constant-rate
       -- release, so the color glides back down instead of flickering
@@ -357,7 +441,7 @@ if Controls then
 
       if DIAG == "Log" and ticks % 20 == 0 then
         print(string.format("ch %d: in=%s level=%.1f display=%.1f color=%s (reads back %s)",
-          c, m.src and "component" or "pin", lvl, m.display,
+          c, m.src and "component" or USE_METER and "none" or "pin", lvl, m.display,
           tostring(m.color), tostring(m.led.Color)))
       end
     end
