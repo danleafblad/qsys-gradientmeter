@@ -1,4 +1,4 @@
-# qsys-gradientmeter: Gradient LED Meter (Q-SYS plugin)
+# Gradient LED Meter – Q-SYS Plugin
 
 One LED per channel (or stereo pair) whose color follows the audio level: dark when there is no
 signal, fading up to blue, through green and yellow, to red at the top of the range.
